@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Plagiarism Detector</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>Plagiarism Detector</h1>
+        </div>
+
+        <div class="upload-section">
+            <form id="uploadForm" action="/" method="POST" enctype="multipart/form-data">
+
+                <!-- Hidden real input that Flask reads -->
+                <input type="file" id="docs" name="docs[]" multiple accept=".docx,.pdf" style="display:none">
+
+                <!-- Hidden picker used to add one file at a time -->
+                <input type="file" id="filePicker" accept=".docx,.pdf" style="display:none">
+
+                <div class="file-drop-area" id="dropArea">
+                    <p style="margin:0 0 12px 0; color:#a0aec0;">Drag &amp; drop files here, or</p>
+                    <button type="button" class="file-input-label" id="addFileBtn">+ Add File</button>
+                    <p style="margin:8px 0 0 0; font-size:0.8em; color:#4a90e2;">PDF or DOCX &nbsp;|&nbsp; Minimum 2 files required</p>
+                </div>
+
+                <!-- List of selected files -->
+                <ul id="file-list" class="file-list"></ul>
+
+                {% if error %}
+                <p style="color:#e74c3c; text-align:center; margin-top:10px;">{{ error }}</p>
+                {% endif %}
+
+                <div class="form-actions">
+                    <button type="submit" id="submitBtn" disabled>
+                        <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M21.2 15c.7-1.2 1-2.5.7-3.9-.6-2-2.4-3.6-4.4-3.9-1.1-2.7-3.9-4.2-6.8-3.6-1.8.3-3.4 1.4-4.3 2.9-.9.5-1.9.8-3 .8-2.8 0-5 2.2-5 5s2.2 5 5 5h3"/>
+                            <path d="M12 22v-9"/><path d="m16 17-5 5-5-5"/>
+                        </svg>
+                        Check Plagiarism
+                    </button>
+                </div>
+            </form>
+        </div>
+
+        <!-- Results Section -->
+        <div id="results-container" class="results-section" style="display:none;">
+            <div class="button-group" style="display:flex; justify-content:center; gap:20px; margin-bottom:20px;">
+                <button onclick="window.location.href='/sociogram';" class="btn">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <circle cx="12" cy="5" r="3"/><circle cx="5" cy="19" r="3"/><circle cx="19" cy="19" r="3"/>
+                        <line x1="12" y1="8" x2="5" y2="16"/><line x1="12" y1="8" x2="19" y2="16"/>
+                    </svg>
+                    View Sociogram
+                </button>
+                <button id="clear-results-btn" class="btn">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/>
+                        <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/>
+                    </svg>
+                    Clear Results
+                </button>
+            </div>
+
+            <h2>Similarity Results</h2>
+            <div class="table-wrapper">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>File 1</th>
+                            <th>File 2</th>
+                            <th>Similarity (%)</th>
+                        </tr>
+                    </thead>
+                    <tbody id="results-table-body">
+                        {% if results %}
+                            {% for result in results %}
+                            <tr>
+                                <td>{{ result.file1 }}</td>
+                                <td>{{ result.file2 }}</td>
+                                <td>{{ "%.2f"|format(result.similarity) }}</td>
+                            </tr>
+                            {% endfor %}
+                        {% endif %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Accumulated files list
+        let selectedFiles = [];
+
+        const filePicker   = document.getElementById('filePicker');
+        const docsInput    = document.getElementById('docs');
+        const addFileBtn   = document.getElementById('addFileBtn');
+        const fileList     = document.getElementById('file-list');
+        const submitBtn    = document.getElementById('submitBtn');
+        const dropArea     = document.getElementById('dropArea');
+
+        // Open single-file picker when "Add File" is clicked
+        addFileBtn.addEventListener('click', () => filePicker.click());
+
+        // When a file is picked, add it to the list
+        filePicker.addEventListener('change', function () {
+            addFiles(this.files);
+            this.value = ''; // reset so the same file can be re-added after removal
+        });
+
+        function addFiles(fileObjs) {
+            Array.from(fileObjs).forEach(file => {
+                // Avoid duplicates by name
+                if (!selectedFiles.find(f => f.name === file.name)) {
+                    selectedFiles.push(file);
+                }
+            });
+            syncInput();
+            renderList();
+        }
+
+        function removeFile(name) {
+            selectedFiles = selectedFiles.filter(f => f.name !== name);
+            syncInput();
+            renderList();
+        }
+
+        // Push accumulated files into the real hidden input via DataTransfer
+        function syncInput() {
+            const dt = new DataTransfer();
+            selectedFiles.forEach(f => dt.items.add(f));
+            docsInput.files = dt.files;
+            submitBtn.disabled = selectedFiles.length < 2;
+        }
+
+        function renderList() {
+            fileList.innerHTML = '';
+            selectedFiles.forEach(file => {
+                const li = document.createElement('li');
+                li.className = 'file-list-item';
+                li.innerHTML = `
+                    <span class="file-list-name">${file.name}</span>
+                    <button type="button" class="remove-btn" onclick="removeFile('${file.name}')" aria-label="Remove ${file.name}">✕</button>
+                `;
+                fileList.appendChild(li);
+            });
+        }
+
+        // Drag and drop support
+        dropArea.addEventListener('dragover', e => { e.preventDefault(); dropArea.classList.add('drag-over'); });
+        dropArea.addEventListener('dragleave', () => dropArea.classList.remove('drag-over'));
+        dropArea.addEventListener('drop', e => {
+            e.preventDefault();
+            dropArea.classList.remove('drag-over');
+            addFiles(e.dataTransfer.files);
+        });
+
+        // Show results if they came back from server
+        document.addEventListener('DOMContentLoaded', function () {
+            const tbody = document.getElementById('results-table-body');
+            if (tbody && tbody.children.length > 0) {
+                document.getElementById('results-container').style.display = 'block';
+            }
+        });
+
+        // Clear results
+        document.getElementById('clear-results-btn').addEventListener('click', function () {
+            document.getElementById('results-container').style.display = 'none';
+            document.getElementById('results-table-body').innerHTML = '';
+            selectedFiles = [];
+            syncInput();
+            renderList();
+        });
+    </script>
+</body>
+</html>
